@@ -3,39 +3,65 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ASCII EYES - Colour Edition</title>
+  <title>Particle Dots Assembly</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       background: #000;
-      color: #eee;
-      font-family: "Courier New", monospace;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      overflow-x: hidden;
+      color: #fff;
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
     }
     #controls {
       position: fixed;
-      top: 12px;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
       z-index: 10;
       display: flex;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 10px;
       align-items: center;
+      justify-content: center;
       background: rgba(15, 15, 15, 0.85);
-      padding: 8px 14px;
+      backdrop-filter: blur(8px);
+      padding: 10px 14px;
       border: 1px solid #333;
-      border-radius: 8px;
+      border-radius: 10px;
       font-size: 13px;
+      transition: opacity 0.3s ease;
     }
+    #controls.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    button {
+      background: #fff;
+      color: #000;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #ddd; }
     input[type="file"] { color: #ccc; max-width: 190px; }
     label { display: flex; align-items: center; gap: 6px; }
-    canvas {
-      display: block;
-      max-width: 100vw;
-      max-height: 95vh;
+    #hint {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 12px;
+      color: #777;
+      pointer-events: none;
     }
     video { display: none; }
   </style>
@@ -43,103 +69,236 @@
 <body>
 
   <div id="controls">
-    <input type="file" id="upload" accept="video/*" />
+    <input type="file" id="upload" accept="image/*,video/*" />
     <label>
-      Detail:
-      <input type="range" id="colsRange" min="50" max="160" value="110" />
+      Dots:
+      <input type="range" id="density" min="4" max="10" value="6" />
     </label>
-    <button id="toggleBtn" style="padding:4px 10px;cursor:pointer;">Play / Pause</button>
+    <button id="replayBtn">Replay Dots</button>
+    <button id="scatterBtn">Scatter</button>
   </div>
 
-  <!-- Default video if you upload eye.mp4 to your GitHub repo -->
+  <div id="hint">Press 'H' to hide menu | Press 'R' to replay</div>
+
+  <!-- Repo mein eye.mp4 upload karenge toh auto-play hoga -->
   <video id="video" src="eye.mp4" loop muted playsinline crossorigin="anonymous"></video>
-  <canvas id="asciiCanvas"></canvas>
+  <canvas id="canvas"></canvas>
 
   <script>
-    const video = document.getElementById("video");
-    const canvas = document.getElementById("asciiCanvas");
+    const canvas = document.getElementById("canvas");
     const ctx = canvas.getContext("2d");
+    const video = document.getElementById("video");
     const upload = document.getElementById("upload");
-    const colsRange = document.getElementById("colsRange");
-    const toggleBtn = document.getElementById("toggleBtn");
+    const densityInput = document.getElementById("density");
+    const replayBtn = document.getElementById("replayBtn");
+    const scatterBtn = document.getElementById("scatterBtn");
+    const controls = document.getElementById("controls");
+    const hint = document.getElementById("hint");
 
-    // Offscreen canvas to read pixel data
     const offscreen = document.createElement("canvas");
     const offCtx = offscreen.getContext("2d", { willReadFrequently: true });
 
-    const ASCII_CHARS = " .:-=+*#%@";
-    const CELL_W = 8;
-    const CELL_H = 11;
+    let particles = [];
+    let mode = "none"; // "image" ya "video"
+    let loadedImage = null;
+    let isScattered = false;
+    let sampleW = 0;
+    let sampleH = 0;
+    let offsetX = 0;
+    let offsetY = 0;
+    let gap = 6;
 
-    let cols = parseInt(colsRange.value, 10);
-    let rows = 50;
+    const mouse = { x: -9999, y: -9999, radius: 70 };
 
-    function setupSize() {
-      if (!video.videoWidth || !video.videoHeight) return;
-      cols = parseInt(colsRange.value, 10);
-      const aspect = video.videoHeight / video.videoWidth;
-      rows = Math.floor(cols * aspect * (CELL_W / CELL_H));
-
-      offscreen.width = cols;
-      offscreen.height = rows;
-
-      canvas.width = cols * CELL_W;
-      canvas.height = rows * CELL_H;
-      ctx.font = `bold ${CELL_H}px "Courier New", monospace`;
-      ctx.textBaseline = "top";
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      if (mode === "image" && loadedImage) initParticlesFromMedia(loadedImage, loadedImage.width, loadedImage.height);
+      if (mode === "video" && video.videoWidth) initParticlesFromMedia(video, video.videoWidth, video.videoHeight);
     }
 
-    function renderFrame() {
-      if (!video.paused && !video.ended && video.readyState >= 2) {
-        offCtx.drawImage(video, 0, 0, cols, rows);
-        const pixels = offCtx.getImageData(0, 0, cols, rows).data;
+    function initParticlesFromMedia(media, mediaW, mediaH) {
+      gap = parseInt(densityInput.value, 10);
 
-        ctx.fillStyle = "#000";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Media ko screen ke center mein fit karna
+      const maxW = canvas.width * 0.85;
+      const maxH = canvas.height * 0.75;
+      const scale = Math.min(maxW / mediaW, maxH / mediaH);
 
-        const maxIdx = ASCII_CHARS.length - 1;
+      const drawW = Math.floor(mediaW * scale);
+      const drawH = Math.floor(mediaH * scale);
+      offsetX = Math.floor((canvas.width - drawW) / 2);
+      offsetY = Math.floor((canvas.height - drawH) / 2);
 
-        for (let y = 0; y < rows; y++) {
-          for (let x = 0; x < cols; x++) {
-            const i = (y * cols + x) * 4;
-            const r = pixels[i];
-            const g = pixels[i + 1];
-            const b = pixels[i + 2];
+      sampleW = Math.max(1, Math.floor(drawW / gap));
+      sampleH = Math.max(1, Math.floor(drawH / gap));
 
-            // Perceptual brightness
-            const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
-            const char = ASCII_CHARS[Math.floor((brightness / 255) * maxIdx)];
+      offscreen.width = sampleW;
+      offscreen.height = sampleH;
+      offCtx.drawImage(media, 0, 0, sampleW, sampleH);
 
-            if (char !== " ") {
-              ctx.fillStyle = `rgb(${r},${g},${b})`;
-              ctx.fillText(char, x * CELL_W, y * CELL_H);
-            }
+      const data = offCtx.getImageData(0, 0, sampleW, sampleH).data;
+      particles = [];
+
+      for (let y = 0; y < sampleH; y++) {
+        for (let x = 0; x < sampleW; x++) {
+          const i = (y * sampleW + x) * 4;
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
+
+          // Video mein sab grid points rakhte hain; image mein sirf visible dots
+          if (mode === "video" || brightness > 18) {
+            particles.push({
+              // Random scattered starting position
+              x: Math.random() * canvas.width,
+              y: Math.random() * canvas.height,
+              // Exact target position
+              tx: offsetX + x * gap,
+              ty: offsetY + y * gap,
+              // Grid index (live video color update ke liye)
+              gx: x,
+              gy: y,
+              vx: 0,
+              vy: 0,
+              r, g, b,
+              brightness,
+              ease: 0.035 + Math.random() * 0.045
+            });
           }
         }
       }
-      requestAnimationFrame(renderFrame);
+      isScattered = false;
     }
 
-    video.addEventListener("loadedmetadata", () => {
-      setupSize();
-      video.play().catch(() => {});
-    });
+    function scatterParticles(reAssemble = false) {
+      for (const p of particles) {
+        p.x = Math.random() * canvas.width;
+        p.y = Math.random() * canvas.height;
+        p.vx = (Math.random() - 0.5) * 14;
+        p.vy = (Math.random() - 0.5) * 14;
+      }
+      isScattered = !reAssemble;
+    }
 
-    colsRange.addEventListener("input", setupSize);
+    function animate() {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+      let frameData = null;
+      if (mode === "video" && !video.paused && video.readyState >= 2 && sampleW > 0) {
+        offCtx.drawImage(video, 0, 0, sampleW, sampleH);
+        frameData = offCtx.getImageData(0, 0, sampleW, sampleH).data;
+      }
+
+      for (let idx = 0; idx < particles.length; idx++) {
+        const p = particles[idx];
+
+        // Live video ke saath dots ka color aur size update karna
+        if (frameData) {
+          const i = (p.gy * sampleW + p.gx) * 4;
+          p.r = frameData[i];
+          p.g = frameData[i + 1];
+          p.b = frameData[i + 2];
+          p.brightness = 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
+        }
+
+        if (isScattered) {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vx *= 0.96;
+          p.vy *= 0.96;
+        } else {
+          // Target ki taraf smooth movement
+          p.x += (p.tx - p.x) * p.ease;
+          p.y += (p.ty - p.y) * p.ease;
+
+          // Mouse/touch se halka repel effect
+          const dx = p.x - mouse.x;
+          const dy = p.y - mouse.y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < mouse.radius && dist > 0) {
+            const force = (mouse.radius - dist) / mouse.radius;
+            p.x += (dx / dist) * force * 18;
+            p.y += (dy / dist) * force * 18;
+          }
+        }
+
+        if (p.brightness > 15) {
+          const dotSize = Math.max(1, (p.brightness / 255) * (gap * 0.48));
+          ctx.fillStyle = `rgb(${p.r},${p.g},${p.b})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, dotSize, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    // File upload handler (Image ya Video dono)
     upload.addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      video.src = URL.createObjectURL(file);
-      video.play();
+      const url = URL.createObjectURL(file);
+
+      if (file.type.startsWith("video/")) {
+        mode = "video";
+        video.src = url;
+        video.play();
+      } else if (file.type.startsWith("image/")) {
+        video.pause();
+        mode = "image";
+        const img = new Image();
+        img.onload = () => {
+          loadedImage = img;
+          initParticlesFromMedia(img, img.width, img.height);
+        };
+        img.src = url;
+      }
     });
 
-    toggleBtn.addEventListener("click", () => {
-      if (video.paused) video.play();
-      else video.pause();
+    video.addEventListener("loadeddata", () => {
+      mode = "video";
+      initParticlesFromMedia(video, video.videoWidth, video.videoHeight);
+      video.play().catch(() => {});
     });
 
-    requestAnimationFrame(renderFrame);
+    densityInput.addEventListener("change", resizeCanvas);
+    replayBtn.addEventListener("click", () => scatterParticles(true));
+    scatterBtn.addEventListener("click", () => scatterParticles(false));
+
+    window.addEventListener("mousemove", (e) => {
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+    });
+    window.addEventListener("mouseleave", () => {
+      mouse.x = -9999;
+      mouse.y = -9999;
+    });
+    window.addEventListener("touchmove", (e) => {
+      mouse.x = e.touches[0].clientX;
+      mouse.y = e.touches[0].clientY;
+    });
+    window.addEventListener("touchend", () => {
+      mouse.x = -9999;
+      mouse.y = -9999;
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key.toLowerCase() === "h") {
+        controls.classList.toggle("hidden");
+        hint.style.display = controls.classList.contains("hidden") ? "none" : "block";
+      }
+      if (e.key.toLowerCase() === "r") {
+        scatterParticles(true);
+      }
+    });
+
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+    animate();
   </script>
 </body>
 </html>
