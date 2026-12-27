@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Particle Dots Assembly</title>
+  <title>Particle Dots Assembly (With Audio)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -52,7 +52,7 @@
       cursor: pointer;
     }
     button:hover { background: #ddd; }
-    input[type="file"] { color: #ccc; max-width: 190px; }
+    input[type="file"] { color: #ccc; max-width: 185px; }
     label { display: flex; align-items: center; gap: 6px; }
     #hint {
       position: fixed;
@@ -63,10 +63,33 @@
       color: #777;
       pointer-events: none;
     }
+    #startOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      text-align: center;
+    }
+    #startOverlay span {
+      padding: 14px 26px;
+      border: 1px solid #555;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      font-size: 16px;
+      letter-spacing: 0.5px;
+    }
     video { display: none; }
   </style>
 </head>
 <body>
+
+  <div id="startOverlay">
+    <span>Tap / Click anywhere to Play with Sound</span>
+  </div>
 
   <div id="controls">
     <input type="file" id="upload" accept="image/*,video/*" />
@@ -74,14 +97,16 @@
       Dots:
       <input type="range" id="density" min="4" max="10" value="6" />
     </label>
-    <button id="replayBtn">Replay Dots</button>
+    <button id="playPauseBtn">Pause</button>
+    <button id="soundBtn">Sound: ON</button>
+    <button id="replayBtn">Replay</button>
     <button id="scatterBtn">Scatter</button>
   </div>
 
-  <div id="hint">Press 'H' to hide menu | Press 'R' to replay</div>
+  <div id="hint">Press 'H' to hide menu | Press 'R' to replay with song | Space to Pause</div>
 
-  <!-- Repo mein eye.mp4 upload karenge toh auto-play hoga -->
-  <video id="video" src="eye.mp4" loop muted playsinline crossorigin="anonymous"></video>
+  <!-- Repo mein eye.mp4 upload karenge toh uske original audio ke saath play hoga -->
+  <video id="video" src="eye.mp4" loop playsinline crossorigin="anonymous"></video>
   <canvas id="canvas"></canvas>
 
   <script>
@@ -90,16 +115,19 @@
     const video = document.getElementById("video");
     const upload = document.getElementById("upload");
     const densityInput = document.getElementById("density");
+    const playPauseBtn = document.getElementById("playPauseBtn");
+    const soundBtn = document.getElementById("soundBtn");
     const replayBtn = document.getElementById("replayBtn");
     const scatterBtn = document.getElementById("scatterBtn");
     const controls = document.getElementById("controls");
     const hint = document.getElementById("hint");
+    const startOverlay = document.getElementById("startOverlay");
 
     const offscreen = document.createElement("canvas");
     const offCtx = offscreen.getContext("2d", { willReadFrequently: true });
 
     let particles = [];
-    let mode = "none"; // "image" ya "video"
+    let mode = "none";
     let loadedImage = null;
     let isScattered = false;
     let sampleW = 0;
@@ -120,7 +148,6 @@
     function initParticlesFromMedia(media, mediaW, mediaH) {
       gap = parseInt(densityInput.value, 10);
 
-      // Media ko screen ke center mein fit karna
       const maxW = canvas.width * 0.85;
       const maxH = canvas.height * 0.75;
       const scale = Math.min(maxW / mediaW, maxH / mediaH);
@@ -148,16 +175,12 @@
           const b = data[i + 2];
           const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
 
-          // Video mein sab grid points rakhte hain; image mein sirf visible dots
           if (mode === "video" || brightness > 18) {
             particles.push({
-              // Random scattered starting position
               x: Math.random() * canvas.width,
               y: Math.random() * canvas.height,
-              // Exact target position
               tx: offsetX + x * gap,
               ty: offsetY + y * gap,
-              // Grid index (live video color update ke liye)
               gx: x,
               gy: y,
               vx: 0,
@@ -180,6 +203,28 @@
         p.vy = (Math.random() - 0.5) * 14;
       }
       isScattered = !reAssemble;
+
+      // Replay karne par video + gaana dono 0:00 se start honge
+      if (reAssemble && mode === "video") {
+        video.currentTime = 0;
+        video.play().catch(() => {});
+        playPauseBtn.textContent = "Pause";
+      }
+    }
+
+    function tryPlayWithAudio() {
+      video.muted = false;
+      soundBtn.textContent = "Sound: ON";
+      video.play()
+        .then(() => {
+          startOverlay.style.display = "none";
+          playPauseBtn.textContent = "Pause";
+        })
+        .catch(() => {
+          // Browser ne unmuted autoplay block kiya toh overlay dikhao
+          startOverlay.style.display = "flex";
+          playPauseBtn.textContent = "Play";
+        });
     }
 
     function animate() {
@@ -195,7 +240,6 @@
       for (let idx = 0; idx < particles.length; idx++) {
         const p = particles[idx];
 
-        // Live video ke saath dots ka color aur size update karna
         if (frameData) {
           const i = (p.gy * sampleW + p.gx) * 4;
           p.r = frameData[i];
@@ -210,11 +254,9 @@
           p.vx *= 0.96;
           p.vy *= 0.96;
         } else {
-          // Target ki taraf smooth movement
           p.x += (p.tx - p.x) * p.ease;
           p.y += (p.ty - p.y) * p.ease;
 
-          // Mouse/touch se halka repel effect
           const dx = p.x - mouse.x;
           const dy = p.y - mouse.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
@@ -237,16 +279,31 @@
       requestAnimationFrame(animate);
     }
 
-    // File upload handler (Image ya Video dono)
+    // Overlay click: audio unlock + fresh dots assembly
+    startOverlay.addEventListener("click", () => {
+      startOverlay.style.display = "none";
+      video.muted = false;
+      video.currentTime = 0;
+      soundBtn.textContent = "Sound: ON";
+      video.play();
+      playPauseBtn.textContent = "Pause";
+      scatterParticles(true);
+    });
+
+    // File upload (Image ya Video)
     upload.addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
       const url = URL.createObjectURL(file);
+      startOverlay.style.display = "none";
 
       if (file.type.startsWith("video/")) {
         mode = "video";
         video.src = url;
+        video.muted = false;
+        soundBtn.textContent = "Sound: ON";
         video.play();
+        playPauseBtn.textContent = "Pause";
       } else if (file.type.startsWith("image/")) {
         video.pause();
         mode = "image";
@@ -262,7 +319,23 @@
     video.addEventListener("loadeddata", () => {
       mode = "video";
       initParticlesFromMedia(video, video.videoWidth, video.videoHeight);
-      video.play().catch(() => {});
+      tryPlayWithAudio();
+    });
+
+    playPauseBtn.addEventListener("click", () => {
+      if (mode !== "video") return;
+      if (video.paused) {
+        video.play();
+        playPauseBtn.textContent = "Pause";
+      } else {
+        video.pause();
+        playPauseBtn.textContent = "Play";
+      }
+    });
+
+    soundBtn.addEventListener("click", () => {
+      video.muted = !video.muted;
+      soundBtn.textContent = video.muted ? "Sound: OFF" : "Sound: ON";
     });
 
     densityInput.addEventListener("change", resizeCanvas);
@@ -293,6 +366,10 @@
       }
       if (e.key.toLowerCase() === "r") {
         scatterParticles(true);
+      }
+      if (e.code === "Space" && mode === "video") {
+        e.preventDefault();
+        playPauseBtn.click();
       }
     });
 
