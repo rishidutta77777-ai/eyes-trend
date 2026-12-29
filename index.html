@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Eye to Galaxy - Particle Dots</title>
+  <title>Auto Pupil Dive to 3D Galaxy</title>
+  <!-- MediaPipe FaceMesh for real-time Auto Pupil Tracking -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -19,7 +21,6 @@
       display: block;
       width: 100vw;
       height: 100vh;
-      cursor: crosshair;
     }
     #panel {
       position: fixed;
@@ -31,13 +32,13 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: center;
-      gap: 10px;
-      background: rgba(12, 12, 18, 0.86);
-      backdrop-filter: blur(10px);
+      gap: 9px;
+      background: rgba(10, 11, 18, 0.86);
+      backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.16);
       padding: 10px 14px;
       border-radius: 14px;
-      max-width: 95vw;
+      max-width: 96vw;
       font-size: 12.5px;
       transition: opacity 0.35s ease;
     }
@@ -49,35 +50,34 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      padding: 6px 11px;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      padding: 6px 12px;
       border-radius: 8px;
       cursor: pointer;
-      color: #e5e7eb;
+      color: #f1f5f9;
+      font-weight: 500;
     }
     .upload-btn.ready {
       border-color: #4ade80;
       color: #bbf7d0;
     }
-    .upload-btn input {
-      display: none;
-    }
+    .upload-btn input { display: none; }
     label.ctrl {
       display: inline-flex;
       align-items: center;
       gap: 5px;
       color: #cbd5e1;
     }
-    input[type="number"] {
-      width: 48px;
-      background: #111;
+    input[type="number"], select {
+      background: #11131d;
       color: #fff;
-      border: 1px solid #444;
+      border: 1px solid #3f4458;
       border-radius: 6px;
-      padding: 3px 6px;
-      text-align: center;
+      padding: 4px 6px;
+      font-size: 12px;
     }
+    input[type="number"] { width: 48px; text-align: center; }
     button {
       background: #fff;
       color: #000;
@@ -101,15 +101,14 @@
       left: 50%;
       transform: translateX(-50%);
       z-index: 15;
-      background: rgba(10, 10, 16, 0.72);
+      background: rgba(8, 10, 18, 0.78);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      padding: 6px 14px;
+      padding: 6px 15px;
       border-radius: 999px;
       font-size: 12px;
-      color: #a5b4fc;
+      color: #93c5fd;
       pointer-events: none;
       transition: opacity 0.35s ease;
-      text-align: center;
       white-space: nowrap;
     }
     #statusBar.hidden { opacity: 0; }
@@ -120,23 +119,27 @@
 
   <div id="panel">
     <label class="upload-btn" id="girlLabel">
-      <span>1. Girl Video</span>
+      <span>Upload Girl Video</span>
       <input type="file" id="girlUpload" accept="video/*" />
     </label>
 
-    <label class="upload-btn" id="galaxyLabel">
-      <span>2. Galaxy Video</span>
-      <input type="file" id="galaxyUpload" accept="video/*" />
+    <label class="ctrl" title="Kaunsi eye ke pupil mein zoom karna hai">
+      Pupil:
+      <select id="eyeSelect">
+        <option value="auto" selected>Auto Track</option>
+        <option value="left">Left Eye</option>
+        <option value="right">Right Eye</option>
+      </select>
     </label>
 
-    <label class="ctrl" title="Kitne second par eye zoom start ho">
+    <label class="ctrl" title="Kitne second par pupil zoom start ho">
       Zoom @s:
-      <input type="number" id="zoomStartSec" value="5" min="1" max="30" step="0.5" />
+      <input type="number" id="zoomStartSec" value="5" min="1" max="40" step="0.5" />
     </label>
 
     <label class="ctrl">
       Dots:
-      <input type="range" id="density" min="4" max="9" value="6" />
+      <input type="range" id="density" min="4" max="8" value="5" />
     </label>
 
     <button id="startBtn">Start Sequence</button>
@@ -144,12 +147,10 @@
     <button id="hideBtn" class="secondary">Hide UI</button>
   </div>
 
-  <div id="statusBar">Upload Girl &amp; Galaxy videos &bull; Click on Eye to lock focus &bull; Press 'H' to hide UI</div>
+  <div id="statusBar">Upload Girl Video &bull; Auto Pupil Tracker Ready &bull; Press 'H' to hide UI</div>
 
-  <!-- Optional default files if uploaded to GitHub repo -->
+  <!-- Optional: agar repo mein girl.mp4 upload karoge toh auto load hoga -->
   <video id="girlVideo" src="girl.mp4" loop playsinline crossorigin="anonymous"></video>
-  <video id="galaxyVideo" src="galaxy.mp4" loop muted playsinline crossorigin="anonymous"></video>
-
   <canvas id="canvas"></canvas>
 
   <script>
@@ -157,12 +158,9 @@
     const ctx = canvas.getContext("2d");
 
     const girlVideo = document.getElementById("girlVideo");
-    const galaxyVideo = document.getElementById("galaxyVideo");
     const girlUpload = document.getElementById("girlUpload");
-    const galaxyUpload = document.getElementById("galaxyUpload");
     const girlLabel = document.getElementById("girlLabel");
-    const galaxyLabel = document.getElementById("galaxyLabel");
-
+    const eyeSelect = document.getElementById("eyeSelect");
     const zoomStartInput = document.getElementById("zoomStartSec");
     const densityInput = document.getElementById("density");
     const startBtn = document.getElementById("startBtn");
@@ -171,27 +169,27 @@
     const panel = document.getElementById("panel");
     const statusBar = document.getElementById("statusBar");
 
-    const offGirl = document.createElement("canvas");
-    const ctxGirl = offGirl.getContext("2d", { willReadFrequently: true });
-    const offGalaxy = document.createElement("canvas");
-    const ctxGalaxy = offGalaxy.getContext("2d", { willReadFrequently: true });
+    const offVid = document.createElement("canvas");
+    const ctxVid = offVid.getContext("2d", { willReadFrequently: true });
 
-    let W = 0, H = 0;
-    let gap = 6;
+    let W = 0, H = 0, CX = 0, CY = 0;
+    let gap = 5;
     let cols = 0, rows = 0;
-    let particles = [];
 
     let girlReady = false;
-    let galaxyReady = false;
     let isRunning = false;
     let isPaused = false;
     let elapsed = 0;
     let lastTime = performance.now();
 
-    // Eye focus target (normalized 0..1). Click anywhere on screen to change!
-    let eyeNormX = 0.5;
-    let eyeNormY = 0.45;
-    let showTargetUntil = 0;
+    // Video fitted rectangle on screen (for exact pupil mapping)
+    let vidRect = { x: 0, y: 0, w: 1, h: 1 };
+
+    // Live tracked pupil position (in screen pixels)
+    let pupilTargetX = 0, pupilTargetY = 0;
+    let pupilX = 0, pupilY = 0;
+    let pupilDetected = false;
+    let manualOverride = false;
 
     const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
     const lerp = (a, b, t) => a + (b - a) * t;
@@ -201,135 +199,301 @@
     };
     const easeInOutCubic = (t) =>
       t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const easeOutExpo = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
 
-    function buildGrid() {
+    // =========================================================================
+    // 1. PRE-RENDERED GLOW SPRITES (Makes Galaxy Look Truly Photorealistic)
+    // =========================================================================
+    function makeGlowSprite(r, g, b, innerAlpha = 1, midStop = 0.25) {
+      const s = document.createElement("canvas");
+      s.width = 64;
+      s.height = 64;
+      const gCtx = s.getContext("2d");
+      const grad = gCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, `rgba(255,255,255,${innerAlpha})`);
+      grad.addColorStop(midStop, `rgba(${r},${g},${b},${innerAlpha * 0.72})`);
+      grad.addColorStop(0.62, `rgba(${r},${g},${b},${innerAlpha * 0.16})`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      gCtx.fillStyle = grad;
+      gCtx.fillRect(0, 0, 64, 64);
+      return s;
+    }
+
+    const SPRITES = {
+      core: makeGlowSprite(255, 224, 165, 1.0, 0.3),
+      cyan: makeGlowSprite(105, 215, 255, 1.0, 0.24),
+      violet: makeGlowSprite(180, 110, 255, 1.0, 0.24),
+      rose: makeGlowSprite(255, 120, 195, 1.0, 0.24),
+      white: makeGlowSprite(225, 238, 255, 1.0, 0.22),
+      nebulaBlue: makeGlowSprite(55, 125, 255, 0.22, 0.38),
+      nebulaPurple: makeGlowSprite(165, 65, 245, 0.22, 0.38),
+      nebulaGold: makeGlowSprite(255, 190, 110, 0.24, 0.35),
+      nebulaPink: makeGlowSprite(235, 85, 170, 0.18, 0.38)
+    };
+
+    // =========================================================================
+    // 2. AUTO PUPIL TRACKER (MediaPipe FaceMesh - Iris Landmarks 468 & 473)
+    // =========================================================================
+    let faceMesh = null;
+    let isDetecting = false;
+    let lastDetectTime = 0;
+
+    function initFaceMesh() {
+      if (typeof FaceMesh === "undefined") return;
+      try {
+        faceMesh = new FaceMesh({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+        });
+        faceMesh.setOptions({
+          maxNumFaces: 1,
+          refineLandmarks: true, // Enables exact iris/pupil centers (468 & 473)
+          minDetectionConfidence: 0.45,
+          minTrackingConfidence: 0.45
+        });
+        faceMesh.onResults((results) => {
+          isDetecting = false;
+          if (!results.multiFaceLandmarks || !results.multiFaceLandmarks.length) return;
+          if (manualOverride) return;
+
+          const lm = results.multiFaceLandmarks[0];
+          const pRightViewer = lm[468]; // Viewer's left eye pupil
+          const pLeftViewer = lm[473];  // Viewer's right eye pupil
+          if (!pRightViewer || !pLeftViewer) return;
+
+          let chosen;
+          const pref = eyeSelect.value;
+          if (pref === "left") chosen = pRightViewer;
+          else if (pref === "right") chosen = pLeftViewer;
+          else {
+            // Auto: pick the pupil closest to the horizontal center of the frame
+            const d1 = Math.abs(pRightViewer.x - 0.5);
+            const d2 = Math.abs(pLeftViewer.x - 0.5);
+            chosen = d1 < d2 ? pRightViewer : pLeftViewer;
+          }
+
+          pupilTargetX = vidRect.x + chosen.x * vidRect.w;
+          pupilTargetY = vidRect.y + chosen.y * vidRect.h;
+          pupilDetected = true;
+        });
+      } catch (err) {
+        console.warn("FaceMesh init skipped:", err);
+      }
+    }
+    initFaceMesh();
+
+    function trackPupil(now) {
+      if (!faceMesh || !girlReady || isDetecting || manualOverride) return;
+      if (girlVideo.readyState < 2 || girlVideo.paused) return;
+      if (now - lastDetectTime < 55) return; // ~18fps tracking is ultra smooth & fast
+      lastDetectTime = now;
+      isDetecting = true;
+      faceMesh.send({ image: girlVideo }).catch(() => { isDetecting = false; });
+    }
+
+    // =========================================================================
+    // 3. BUILD 3D CINEMATIC GALAXY + DEEP SPACE + FACE PARTICLES
+    // =========================================================================
+    const bgStars = [];
+    const nebulaClouds = [];
+    const galaxyStars = [];
+    const warpStars = [];
+    let faceParticles = [];
+
+    function buildCosmicUniverse() {
+      bgStars.length = 0;
+      nebulaClouds.length = 0;
+      galaxyStars.length = 0;
+      warpStars.length = 0;
+
+      // A. Distant twinkling deep-space stars
+      for (let i = 0; i < 650; i++) {
+        bgStars.push({
+          x: (Math.random() - 0.5) * 1800,
+          y: (Math.random() - 0.5) * 1200,
+          z: -200 - Math.random() * 900,
+          size: 0.7 + Math.random() * 1.6,
+          seed: Math.random() * Math.PI * 2,
+          sprite: Math.random() < 0.7 ? SPRITES.white : SPRITES.cyan
+        });
+      }
+
+      // B. Volumetric Nebula Clouds along 4 logarithmic spiral arms
+      const arms = 4;
+      for (let i = 0; i < 150; i++) {
+        const isCore = i < 24;
+        const arm = i % arms;
+        const r = isCore ? Math.random() * 55 : 55 + Math.pow(Math.random(), 0.85) * 340;
+        const twist = r * 0.015;
+        const angle = (arm / arms) * Math.PI * 2 + twist + (Math.random() - 0.5) * 0.45;
+        const y = (Math.random() - 0.5) * (isCore ? 34 : 26);
+
+        let sprite;
+        if (isCore) sprite = SPRITES.nebulaGold;
+        else if (arm % 2 === 0) sprite = Math.random() < 0.65 ? SPRITES.nebulaBlue : SPRITES.nebulaPurple;
+        else sprite = Math.random() < 0.6 ? SPRITES.nebulaPurple : SPRITES.nebulaPink;
+
+        nebulaClouds.push({
+          r, angle, y,
+          size: isCore ? 115 + Math.random() * 90 : 85 + Math.random() * 120,
+          sprite
+        });
+      }
+
+      // C. 3,400+ Spiral Galaxy Stars (Golden Core -> Cyan/Violet/Rose Arms)
+      for (let i = 0; i < 3400; i++) {
+        const isCore = i < 650;
+        const arm = i % arms;
+        const r = isCore
+          ? Math.pow(Math.random(), 1.9) * 95
+          : 42 + Math.pow(Math.random(), 0.72) * 395;
+
+        const twist = r * 0.0155;
+        const spread = (Math.random() - 0.5) * (isCore ? Math.PI * 2 : (0.38 + r * 0.0014));
+        const angle = (arm / arms) * Math.PI * 2 + twist + spread;
+        const y = (Math.random() - 0.5) * (isCore ? 48 * (1 - r / 110) : 14 + r * 0.055);
+
+        let sprite;
+        if (r < 80) sprite = SPRITES.core;
+        else if (Math.random() < 0.28) sprite = SPRITES.white;
+        else if (arm % 2 === 0) sprite = Math.random() < 0.7 ? SPRITES.cyan : SPRITES.violet;
+        else sprite = Math.random() < 0.65 ? SPRITES.violet : SPRITES.rose;
+
+        galaxyStars.push({
+          r, angle, y,
+          size: isCore ? 1.5 + Math.random() * 2.8 : 1.0 + Math.random() * 2.5,
+          twinkleSpeed: 1.5 + Math.random() * 3.0,
+          seed: Math.random() * Math.PI * 2,
+          sprite
+        });
+      }
+
+      // D. Warp Tunnel Streaks (for Pupil Dive)
+      for (let i = 0; i < 240; i++) {
+        const a = Math.random() * Math.PI * 2;
+        warpStars.push({
+          a,
+          r: 15 + Math.random() * 220,
+          z: Math.random(),
+          speed: 0.7 + Math.random() * 1.4,
+          col: Math.random() < 0.5 ? "140,220,255" : "215,155,255"
+        });
+      }
+    }
+
+    function buildFaceGrid() {
       W = window.innerWidth;
       H = window.innerHeight;
+      CX = W / 2;
+      CY = H / 2;
       canvas.width = W;
       canvas.height = H;
 
+      if (!pupilDetected) {
+        pupilX = pupilTargetX = CX;
+        pupilY = pupilTargetY = CY * 0.92;
+      }
+
       gap = parseInt(densityInput.value, 10);
-      cols = Math.max(10, Math.floor(W / gap));
-      rows = Math.max(10, Math.floor(H / gap));
+      cols = Math.max(20, Math.floor(W / gap));
+      rows = Math.max(20, Math.floor(H / gap));
 
-      offGirl.width = cols;
-      offGirl.height = rows;
-      offGalaxy.width = cols;
-      offGalaxy.height = rows;
+      offVid.width = cols;
+      offVid.height = rows;
 
-      particles = [];
+      faceParticles = [];
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const tx = (x + 0.5) * gap;
           const ty = (y + 0.5) * gap;
-          const angle = Math.random() * Math.PI * 2;
-          particles.push({
+          // Assign a spiral-galaxy starting point for when the face emerges from the galaxy
+          const gAngle = Math.random() * Math.PI * 2;
+          const gRad = 60 + Math.random() * Math.min(W, H) * 0.52;
+          faceParticles.push({
             gx: x,
             gy: y,
             tx,
             ty,
             x: Math.random() * W,
             y: Math.random() * H,
-            sx: Math.random() * W,
-            sy: Math.random() * H,
-            warpDirX: Math.cos(angle),
-            warpDirY: Math.sin(angle),
-            warpSpeed: 0.4 + Math.random() * 1.4,
-            ease: 0.04 + Math.random() * 0.045,
+            // Galaxy stardust origin for Phase 5 emergence
+            starX: CX + Math.cos(gAngle) * gRad,
+            starY: CY + Math.sin(gAngle) * gRad * 0.58,
+            starAngle: gAngle,
+            starRad: gRad,
+            ease: 0.045 + Math.random() * 0.045,
             seed: Math.random() * Math.PI * 2
           });
         }
       }
     }
 
-    // Draw video cleanly without stretching
-    function drawVideoFit(targetCtx, vid, mode = "contain") {
-      targetCtx.fillStyle = "#000";
-      targetCtx.fillRect(0, 0, cols, rows);
-      if (!vid.videoWidth || !vid.videoHeight) return;
+    function drawVideoToOffscreen() {
+      ctxVid.fillStyle = "#000";
+      ctxVid.fillRect(0, 0, cols, rows);
+      if (!girlVideo.videoWidth || !girlVideo.videoHeight) return;
 
-      const vidAspect = vid.videoWidth / vid.videoHeight;
-      const gridAspect = cols / rows;
+      const vidAspect = girlVideo.videoWidth / girlVideo.videoHeight;
+      const screenAspect = W / H;
 
       let dw, dh, dx, dy;
-      if ((mode === "contain" && vidAspect > gridAspect) || (mode === "cover" && vidAspect < gridAspect)) {
+      if (vidAspect > screenAspect) {
         dw = cols;
         dh = cols / vidAspect;
+        vidRect.w = W;
+        vidRect.h = W / vidAspect;
       } else {
         dh = rows;
         dw = rows * vidAspect;
+        vidRect.h = H;
+        vidRect.w = H * vidAspect;
       }
       dx = (cols - dw) / 2;
       dy = (rows - dh) / 2;
-      targetCtx.drawImage(vid, dx, dy, dw, dh);
+      vidRect.x = (W - vidRect.w) / 2;
+      vidRect.y = (H - vidRect.h) / 2;
+
+      ctxVid.drawImage(girlVideo, dx, dy, dw, dh);
     }
 
-    function scatterForStart() {
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        p.x = Math.random() * W;
-        p.y = Math.random() * H;
+    function scatterFaceDots() {
+      for (let i = 0; i < faceParticles.length; i++) {
+        faceParticles[i].x = Math.random() * W;
+        faceParticles[i].y = Math.random() * H;
       }
     }
 
     function startSequence() {
-      if (!girlReady && !galaxyReady) {
-        statusBar.textContent = "Pehle kam se kam Girl Video aur Galaxy Video upload karo!";
+      if (!girlReady) {
+        statusBar.textContent = "Pehle Girl Video upload karo!";
         return;
       }
-
       elapsed = 0;
       isRunning = true;
       isPaused = false;
-      scatterForStart();
-
-      if (girlReady) {
-        girlVideo.currentTime = 0;
-        girlVideo.play().catch(() => {});
-      }
-      if (galaxyReady) {
-        galaxyVideo.currentTime = 0;
-        galaxyVideo.play().catch(() => {});
-      }
+      scatterFaceDots();
+      girlVideo.currentTime = 0;
+      girlVideo.play().catch(() => {});
     }
 
-    // File Upload Handlers
+    // =========================================================================
+    // 4. EVENT LISTENERS
+    // =========================================================================
     girlUpload.addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
+      manualOverride = false;
+      pupilDetected = false;
       girlVideo.src = URL.createObjectURL(file);
       girlVideo.load();
-    });
-
-    galaxyUpload.addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      galaxyVideo.src = URL.createObjectURL(file);
-      galaxyVideo.load();
     });
 
     girlVideo.addEventListener("loadeddata", () => {
       girlReady = true;
       girlLabel.classList.add("ready");
-      girlLabel.querySelector("span").textContent = "1. Girl Video (OK)";
-      // Show live preview so user can click on her eye
+      girlLabel.querySelector("span").textContent = "Girl Video (Ready)";
       girlVideo.play().catch(() => {});
-      if (!isRunning) {
-        scatterForStart();
-        statusBar.textContent = galaxyReady
-          ? "Dono ready hain! Eye par click karke 'Start Sequence' dabao"
-          : "Girl video ready! Ab Galaxy video upload karo";
-      }
-    });
-
-    galaxyVideo.addEventListener("loadeddata", () => {
-      galaxyReady = true;
-      galaxyLabel.classList.add("ready");
-      galaxyLabel.querySelector("span").textContent = "2. Galaxy Video (OK)";
-      galaxyVideo.play().catch(() => {});
-      statusBar.textContent = girlReady
-        ? "Dono ready hain! Eye par click karke 'Start Sequence' dabao"
-        : "Galaxy video ready! Ab Girl video upload karo";
+      scatterFaceDots();
+      statusBar.textContent = "Video Ready! Auto Pupil tracking active — 'Start Sequence' dabao";
     });
 
     startBtn.addEventListener("click", startSequence);
@@ -344,18 +508,22 @@
       statusBar.classList.add("hidden");
     });
 
-    densityInput.addEventListener("change", buildGrid);
+    densityInput.addEventListener("change", buildFaceGrid);
 
-    // Click on canvas to lock exact Eye position
-    canvas.addEventListener("click", (e) => {
-      if (panel.classList.contains("hidden")) return;
-      eyeNormX = clamp(e.clientX / W, 0.1, 0.9);
-      eyeNormY = clamp(e.clientY / H, 0.1, 0.9);
-      showTargetUntil = performance.now() + 1800;
-      statusBar.textContent = "Eye focus locked! Ab 'Start Sequence' dabao";
+    eyeSelect.addEventListener("change", () => {
+      manualOverride = false;
     });
 
-    // Keyboard shortcuts
+    // Optional manual click fallback if someone wants to override auto tracking
+    canvas.addEventListener("click", (e) => {
+      if (panel.classList.contains("hidden")) return;
+      manualOverride = true;
+      pupilTargetX = pupilX = e.clientX;
+      pupilTargetY = pupilY = e.clientY;
+      pupilDetected = true;
+      statusBar.textContent = "Manual Pupil Lock set! (Dropdown change karke Auto wapas on kar sakte ho)";
+    });
+
     window.addEventListener("keydown", (e) => {
       const k = e.key.toLowerCase();
       if (k === "h") {
@@ -366,17 +534,11 @@
       } else if (e.code === "Space") {
         e.preventDefault();
         isPaused = !isPaused;
-        if (isPaused) {
-          girlVideo.pause();
-          galaxyVideo.pause();
-        } else {
-          if (girlReady) girlVideo.play().catch(() => {});
-          if (galaxyReady) galaxyVideo.play().catch(() => {});
-        }
+        if (isPaused) girlVideo.pause();
+        else if (girlReady) girlVideo.play().catch(() => {});
       }
     });
 
-    // Double-tap on mobile to show/hide UI
     let lastTap = 0;
     canvas.addEventListener("touchend", () => {
       const now = Date.now();
@@ -387,194 +549,304 @@
       lastTap = now;
     });
 
-    window.addEventListener("resize", buildGrid);
-    buildGrid();
+    window.addEventListener("resize", buildFaceGrid);
+    buildCosmicUniverse();
+    buildFaceGrid();
 
-    // Main Render Loop
+    // =========================================================================
+    // 5. RENDER 3D CINEMATIC GALAXY
+    // =========================================================================
+    function renderGalaxy(t, galAlpha, camZ, tiltAngle, faceProgress) {
+      if (galAlpha <= 0.01) return;
+
+      const fov = Math.min(W, H) * 0.92;
+      const cosT = Math.cos(tiltAngle);
+      const sinT = Math.sin(tiltAngle);
+      const spin = t * 0.22;
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+
+      // 1. Deep space twinkling stars
+      for (let i = 0; i < bgStars.length; i++) {
+        const s = bgStars[i];
+        const dz = camZ - s.z;
+        if (dz <= 10) continue;
+        const sc = fov / dz;
+        const sx = CX + s.x * sc;
+        const sy = CY + s.y * sc;
+        if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+        const tw = 0.45 + 0.55 * Math.sin(t * 2.2 + s.seed);
+        ctx.globalAlpha = galAlpha * tw * 0.75;
+        const rad = s.size * sc * 3.8;
+        ctx.drawImage(s.sprite, sx - rad, sy - rad, rad * 2, rad * 2);
+      }
+
+      // 2. Volumetric Nebula Clouds (gives real cosmic depth)
+      // Slightly dim center nebula when face emerges so face stays sharp
+      const nebDim = lerp(1.0, 0.58, faceProgress);
+      for (let i = 0; i < nebulaClouds.length; i++) {
+        const n = nebulaClouds[i];
+        const a = n.angle + spin * (1.15 - n.r / 500);
+        const rx = Math.cos(a) * n.r;
+        const rzRaw = Math.sin(a) * n.r;
+        const ry = n.y * cosT - rzRaw * sinT;
+        const rz = n.y * sinT + rzRaw * cosT;
+
+        const dz = camZ - rz;
+        if (dz <= 25) continue;
+        const sc = fov / dz;
+        const sx = CX + rx * sc;
+        const sy = CY + ry * sc;
+        const drawR = n.size * sc;
+        if (sx < -drawR || sx > W + drawR || sy < -drawR || sy > H + drawR) continue;
+
+        ctx.globalAlpha = galAlpha * nebDim;
+        ctx.drawImage(n.sprite, sx - drawR, sy - drawR, drawR * 2, drawR * 2);
+      }
+
+      // 3. 3,400+ Spiral Galaxy Stars
+      for (let i = 0; i < galaxyStars.length; i++) {
+        const s = galaxyStars[i];
+        const a = s.angle + spin * (1.3 - s.r / 480);
+        const rx = Math.cos(a) * s.r;
+        const rzRaw = Math.sin(a) * s.r;
+        const ry = s.y * cosT - rzRaw * sinT;
+        const rz = s.y * sinT + rzRaw * cosT;
+
+        const dz = camZ - rz;
+        if (dz <= 15) continue;
+        const sc = fov / dz;
+        const sx = CX + rx * sc;
+        const sy = CY + ry * sc;
+        if (sx < -15 || sx > W + 15 || sy < -15 || sy > H + 15) continue;
+
+        const tw = 0.6 + 0.4 * Math.sin(t * s.twinkleSpeed + s.seed);
+        const rad = clamp(s.size * sc * 2.2, 0.9, 9.5);
+        ctx.globalAlpha = galAlpha * tw * lerp(0.95, 0.68, faceProgress);
+        ctx.drawImage(s.sprite, sx - rad, sy - rad, rad * 2, rad * 2);
+      }
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 6. MAIN ANIMATION LOOP
+    // =========================================================================
     function render(now) {
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
 
-      if (isRunning && !isPaused) {
-        elapsed += dt;
-      }
+      if (isRunning && !isPaused) elapsed += dt;
 
-      // Dynamic timeline based on user's chosen "Zoom @s"
+      // Track pupil in real-time while girl's video is playing
+      trackPupil(now);
+
+      // Ultra-smooth pupil coordinate interpolation (zero jitter)
+      pupilX += (pupilTargetX - pupilX) * 0.16;
+      pupilY += (pupilTargetY - pupilY) * 0.16;
+
+      // Timeline markers
       const tZoomStart = Math.max(1.5, parseFloat(zoomStartInput.value) || 5);
-      const tDiveStart = tZoomStart + 3.0;     // 3s smooth focus zoom onto eye
-      const tGalaxyStart = tDiveStart + 2.0;   // 2s warp dive through pupil
-      const tFaceEmerge = tGalaxyStart + 5.2;  // 5.2s pure galaxy video in dots
-      const tFaceFull = tFaceEmerge + 4.5;     // 4.5s girl's face emerges inside galaxy
+      const tDiveStart = tZoomStart + 3.0;     // 3.0s smooth zoom into pupil
+      const tGalaxyIn = tDiveStart + 2.1;      // 2.1s warp tunnel dive through pupil
+      const tFaceStart = tGalaxyIn + 5.2;      // 5.2s full 3D galaxy showcase
+      const tFaceFull = tFaceStart + 4.8;      // 4.8s girl's face coalesces inside galaxy
 
       let camScale = 1.0;
-      let focusX = eyeNormX * W;
-      let focusY = eyeNormY * H;
-      let galaxyBlend = 0;   // 0 = girl dots, 1 = galaxy dots
-      let faceInGalaxy = 0;  // 0 = pure galaxy, 1 = girl's face emerging inside galaxy
-      let warpPower = 0;
+      let galAlpha = 0;
+      let galCamZ = 600;
+      let galTilt = 0.85;
+      let warpIntensity = 0;
       let diveFlash = 0;
+      let girlMode = "live"; // "live" | "none" | "galaxyFace"
+      let faceEmerge = 0;
 
       if (isRunning) {
         if (elapsed < tZoomStart) {
-          statusBar.textContent = "1. Girl Video (Dots Assembling)";
+          statusBar.textContent = "1. Girl Video (Auto Pupil Tracking)";
           camScale = 1.0;
+          girlMode = "live";
         } else if (elapsed < tDiveStart) {
-          statusBar.textContent = "2. Focusing on Eye...";
+          statusBar.textContent = "2. Zooming into Pupil...";
           const zt = easeInOutCubic((elapsed - tZoomStart) / (tDiveStart - tZoomStart));
-          camScale = lerp(1.0, 3.8, zt);
-        } else if (elapsed < tGalaxyStart) {
-          statusBar.textContent = "3. Entering the Eye...";
-          const dtDive = (elapsed - tDiveStart) / (tGalaxyStart - tDiveStart);
-          if (dtDive < 0.65) {
-            const p = Math.pow(dtDive / 0.65, 2.2);
-            camScale = lerp(3.8, 13.5, p);
-            warpPower = p * 95;
-            diveFlash = smoothstep(0.45, 0.65, dtDive);
-            galaxyBlend = 0;
+          camScale = lerp(1.0, 4.4, zt);
+          girlMode = "live";
+        } else if (elapsed < tGalaxyIn) {
+          statusBar.textContent = "3. Diving Inside the Pupil...";
+          const p = (elapsed - tDiveStart) / (tGalaxyIn - tDiveStart);
+          if (p < 0.62) {
+            const d = Math.pow(p / 0.62, 2.3);
+            camScale = lerp(4.4, 18.0, d);
+            warpIntensity = smoothstep(0.15, 0.62, p);
+            diveFlash = smoothstep(0.42, 0.62, p);
+            girlMode = "live";
           } else {
-            const p = (dtDive - 0.65) / 0.35;
-            galaxyBlend = 1;
-            camScale = lerp(2.2, 1.0, easeInOutCubic(p));
-            warpPower = (1 - p) * 65;
-            diveFlash = 1 - smoothstep(0.65, 1.0, dtDive);
+            const d = (p - 0.62) / 0.38;
+            girlMode = "none";
+            galAlpha = smoothstep(0.0, 0.55, d);
+            galCamZ = lerp(160, 580, easeOutExpo(d));
+            galTilt = lerp(0.15, 0.92, easeInOutCubic(d));
+            warpIntensity = 1 - smoothstep(0.0, 0.75, d);
+            diveFlash = 1 - smoothstep(0.0, 0.8, d);
           }
-        } else if (elapsed < tFaceEmerge) {
-          statusBar.textContent = "4. Cosmic Galaxy";
-          galaxyBlend = 1;
-          camScale = 1.0 + Math.sin((elapsed - tGalaxyStart) * 0.4) * 0.04;
+        } else if (elapsed < tFaceStart) {
+          statusBar.textContent = "4. Cosmic 3D Galaxy";
+          girlMode = "none";
+          galAlpha = 1;
+          const gt = (elapsed - tGalaxyIn) / (tFaceStart - tGalaxyIn);
+          galCamZ = lerp(580, 490, gt);
+          galTilt = lerp(0.92, 0.68, easeInOutCubic(gt));
         } else {
-          statusBar.textContent = "5. Girl's Face Inside Galaxy";
-          galaxyBlend = 1;
-          faceInGalaxy = easeInOutCubic(clamp((elapsed - tFaceEmerge) / (tFaceFull - tFaceEmerge), 0, 1));
-          camScale = lerp(1.0, 1.06, faceInGalaxy);
+          statusBar.textContent = "5. Girl's Face Emerging in Galaxy";
+          girlMode = "galaxyFace";
+          galAlpha = 1;
+          faceEmerge = easeInOutCubic(clamp((elapsed - tFaceStart) / (tFaceFull - tFaceStart), 0, 1));
+          galCamZ = lerp(490, 520, faceEmerge);
+          galTilt = lerp(0.68, 0.42, faceEmerge);
         }
       }
 
-      // Soft motion-trail clear
-      ctx.fillStyle = galaxyBlend > 0.5 ? "rgba(0, 0, 4, 0.34)" : "rgba(0, 0, 0, 0.42)";
+      // Clear background with dreamy trail
+      ctx.fillStyle = galAlpha > 0.2 ? "rgba(1, 2, 8, 0.45)" : "rgba(0, 0, 0, 0.42)";
       ctx.fillRect(0, 0, W, H);
 
-      // Read current pixels from videos
-      let girlData = null;
-      let galaxyData = null;
-
-      if (girlReady && girlVideo.readyState >= 2) {
-        drawVideoFit(ctxGirl, girlVideo, "contain");
-        girlData = ctxGirl.getImageData(0, 0, cols, rows).data;
-      }
-      if (galaxyReady && galaxyVideo.readyState >= 2) {
-        drawVideoFit(ctxGalaxy, galaxyVideo, "cover");
-        galaxyData = ctxGalaxy.getImageData(0, 0, cols, rows).data;
+      // Draw 3D Galaxy first (behind emerging face)
+      if (galAlpha > 0.01) {
+        renderGalaxy(elapsed, galAlpha, galCamZ, galTilt, faceEmerge);
       }
 
-      const cx = W / 2;
-      const cy = H / 2;
-
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-
-        // Smooth particle assembly toward grid target
-        p.x += (p.tx - p.x) * p.ease;
-        p.y += (p.ty - p.y) * p.ease;
-
-        const pixIdx = (p.gy * cols + p.gx) * 4;
-
-        let r = 0, g = 0, b = 0, bright = 0;
-
-        if (galaxyBlend < 0.5) {
-          // Girl video dots
-          if (girlData) {
-            r = girlData[pixIdx];
-            g = girlData[pixIdx + 1];
-            b = girlData[pixIdx + 2];
-            bright = 0.299 * r + 0.587 * g + 0.114 * b;
-          }
-        } else {
-          // Galaxy video dots
-          let gr = 0, gg = 0, gb = 0, gBright = 0;
-          if (galaxyData) {
-            gr = galaxyData[pixIdx];
-            gg = galaxyData[pixIdx + 1];
-            gb = galaxyData[pixIdx + 2];
-            gBright = 0.299 * gr + 0.587 * gg + 0.114 * gb;
-          }
-
-          if (faceInGalaxy > 0.01 && girlData) {
-            // Girl's face emerging ethereally inside the galaxy
-            const fr = girlData[pixIdx];
-            const fg = girlData[pixIdx + 1];
-            const fb = girlData[pixIdx + 2];
-            const fBright = 0.299 * fr + 0.587 * fg + 0.114 * fb;
-
-            // Soft oval vignette so her face blends naturally into space without box edges
-            const nx = (p.tx - cx) / (W * 0.36);
-            const ny = (p.ty - cy) / (H * 0.44);
-            const rad = Math.sqrt(nx * nx + ny * ny);
-            const mask = Math.pow(clamp(1 - rad, 0, 1), 1.35) * faceInGalaxy;
-
-            // Keep galaxy shining in dark areas, let her face glow brightly in the center
-            const faceStrength = mask * smoothstep(18, 95, fBright);
-            r = Math.min(255, Math.floor(gr * (1 - faceStrength * 0.55) + fr * faceStrength * 1.15));
-            g = Math.min(255, Math.floor(gg * (1 - faceStrength * 0.55) + fg * faceStrength * 1.15));
-            b = Math.min(255, Math.floor(gb * (1 - faceStrength * 0.55) + fb * faceStrength * 1.2));
-            bright = Math.max(gBright, fBright * faceStrength * 1.1);
-          } else {
-            r = gr; g = gg; b = gb; bright = gBright;
-          }
-        }
-
-        if (bright < 14) continue;
-
-        // Apply sharp camera zoom around the Eye focus point
-        let dx = p.x - focusX;
-        let dy = p.y - focusY;
-
-        // Add subtle radial warp streak when diving into the eye
-        if (warpPower > 0.5) {
-          dx += p.warpDirX * warpPower * p.warpSpeed;
-          dy += p.warpDirY * warpPower * p.warpSpeed;
-        }
-
-        // Gentle cosmic drift in galaxy mode
-        if (galaxyBlend > 0.5 && faceInGalaxy < 0.8) {
-          const drift = (1 - faceInGalaxy) * 1.8;
-          dx += Math.sin(elapsed * 1.2 + p.seed) * drift;
-          dy += Math.cos(elapsed * 1.1 + p.seed) * drift;
-        }
-
-        const drawX = cx + dx * camScale;
-        const drawY = cy + dy * camScale;
-
-        if (drawX < -15 || drawX > W + 15 || drawY < -15 || drawY > H + 15) continue;
-
-        const baseSize = Math.max(0.9, (bright / 255) * (gap * 0.5));
-        const dotRadius = clamp(baseSize * Math.min(camScale, 2.2), 0.8, 4.8);
-
-        ctx.fillStyle = `rgb(${r},${g},${b})`;
-        ctx.beginPath();
-        ctx.arc(drawX, drawY, dotRadius, 0, Math.PI * 2);
-        ctx.fill();
+      // Read video frame pixels if needed
+      let vidData = null;
+      if (girlReady && girlVideo.readyState >= 2 && girlMode !== "none") {
+        drawVideoToOffscreen();
+        vidData = ctxVid.getImageData(0, 0, cols, rows).data;
       }
 
-      // Smooth cosmic flash right as camera enters pupil
+      // Render Phase 1-3: Girl Video in Crisp Particle Dots Zooming into Exact Pupil
+      if (girlMode === "live" && vidData) {
+        for (let i = 0; i < faceParticles.length; i++) {
+          const p = faceParticles[i];
+          p.x += (p.tx - p.x) * p.ease;
+          p.y += (p.ty - p.y) * p.ease;
+
+          const idx = (p.gy * cols + p.gx) * 4;
+          const r = vidData[idx];
+          const g = vidData[idx + 1];
+          const b = vidData[idx + 2];
+          const bright = 0.299 * r + 0.587 * g + 0.114 * b;
+          if (bright < 14) continue;
+
+          // Zoom directly centered on the live-tracked pupil!
+          const drawX = CX + (p.x - pupilX) * camScale;
+          const drawY = CY + (p.y - pupilY) * camScale;
+
+          if (drawX < -12 || drawX > W + 12 || drawY < -12 || drawY > H + 12) continue;
+
+          const baseRad = Math.max(0.85, (bright / 255) * (gap * 0.49));
+          const rad = clamp(baseRad * Math.min(camScale, 2.1), 0.8, 4.5);
+
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.beginPath();
+          ctx.arc(drawX, drawY, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Render Phase 5: Girl's Face Coalescing from Cosmic Stardust Inside Galaxy
+      if (girlMode === "galaxyFace" && vidData && faceEmerge > 0.01) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+
+        const swirlAngle = (1 - faceEmerge) * 2.2;
+        const cosS = Math.cos(swirlAngle);
+        const sinS = Math.sin(swirlAngle);
+
+        for (let i = 0; i < faceParticles.length; i++) {
+          const p = faceParticles[i];
+          const idx = (p.gy * cols + p.gx) * 4;
+          const r = vidData[idx];
+          const g = vidData[idx + 1];
+          const b = vidData[idx + 2];
+          const bright = 0.299 * r + 0.587 * g + 0.114 * b;
+          if (bright < 22) continue;
+
+          // Soft feathered oval mask centered on video (no ugly box borders!)
+          const nx = (p.tx - CX) / (vidRect.w * 0.44);
+          const ny = (p.ty - CY) / (vidRect.h * 0.46);
+          const radNorm = Math.sqrt(nx * nx + ny * ny);
+          if (radNorm >= 1.0) continue;
+          const feather = Math.pow(1 - radNorm, 1.35);
+
+          // Swirling cosmic star origin -> smooth coalesce into her exact face dot
+          const dxStar = p.starX - CX;
+          const dyStar = p.starY - CY;
+          const rotStarX = CX + dxStar * cosS - dyStar * sinS;
+          const rotStarY = CY + dxStar * sinS + dyStar * cosS;
+
+          const drawX = lerp(rotStarX, p.tx, faceEmerge);
+          const drawY = lerp(rotStarY, p.ty, faceEmerge);
+
+          // Blend from ethereal cyan/violet starlight into her natural colors
+          const cr = Math.floor(lerp(155, r, faceEmerge * 0.88));
+          const cg = Math.floor(lerp(205, g, faceEmerge * 0.88));
+          const cb = Math.floor(lerp(255, b, faceEmerge * 0.88));
+
+          const alpha = clamp(feather * faceEmerge * (bright / 225) * 1.15, 0, 0.96);
+          if (alpha < 0.03) continue;
+
+          const dotRad = clamp((bright / 255) * (gap * 0.47), 0.75, 3.0);
+          ctx.fillStyle = `rgba(${cr},${cg},${cb},${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(drawX, drawY, dotRad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Warp-Speed Star Tunnel Streaks during Pupil Dive
+      if (warpIntensity > 0.02) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < warpStars.length; i++) {
+          const ws = warpStars[i];
+          const prog = (ws.z + elapsed * ws.speed * 1.8) % 1;
+          const r1 = ws.r * prog * 3.8;
+          const r2 = ws.r * Math.min(1, prog + 0.14 * warpIntensity) * 4.4;
+          const x1 = CX + Math.cos(ws.a) * r1;
+          const y1 = CY + Math.sin(ws.a) * r1;
+          const x2 = CX + Math.cos(ws.a) * r2;
+          const y2 = CY + Math.sin(ws.a) * r2;
+
+          ctx.strokeStyle = `rgba(${ws.col},${(warpIntensity * prog * 0.85).toFixed(3)})`;
+          ctx.lineWidth = 1.2 + prog * 1.6;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Smooth cosmic flash right at pupil portal crossing
       if (diveFlash > 0.01) {
-        ctx.fillStyle = `rgba(4, 6, 18, ${(diveFlash * 0.92).toFixed(3)})`;
+        ctx.fillStyle = `rgba(3, 5, 16, ${(diveFlash * 0.94).toFixed(3)})`;
         ctx.fillRect(0, 0, W, H);
       }
 
-      // Eye focus ring indicator (only visible briefly after clicking)
-      if (now < showTargetUntil && !panel.classList.contains("hidden")) {
-        const fx = eyeNormX * W;
-        const fy = eyeNormY * H;
-        ctx.strokeStyle = "rgba(125, 211, 252, 0.9)";
-        ctx.lineWidth = 2;
+      // Subtle green/cyan pupil tracking reticle (ONLY visible when UI is shown & before dive)
+      if (girlReady && !panel.classList.contains("hidden") && girlMode === "live" && camScale < 1.6) {
+        ctx.save();
+        ctx.strokeStyle = pupilDetected ? "rgba(74, 222, 128, 0.85)" : "rgba(148, 163, 184, 0.5)";
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(fx, fy, 18, 0, Math.PI * 2);
+        ctx.arc(pupilX, pupilY, 14, 0, Math.PI * 2);
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(fx - 26, fy); ctx.lineTo(fx + 26, fy);
-        ctx.moveTo(fx, fy - 26); ctx.lineTo(fx, fy + 26);
-        ctx.stroke();
+        ctx.arc(pupilX, pupilY, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = pupilDetected ? "#4ade80" : "#94a3b8";
+        ctx.fill();
+        ctx.restore();
       }
 
       requestAnimationFrame(render);
